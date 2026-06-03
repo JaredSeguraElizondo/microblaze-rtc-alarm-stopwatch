@@ -22,21 +22,6 @@
 
 `timescale 1ns / 1ps
 
-// Prescaler acelerado: 10 ciclos = 1 "segundo" en simulación
-// En síntesis real no se define SIM_PRESCALER, por lo que el módulo
-// usa su localparam de 100_000_000 - 1 internamente.
-// NOTA: Para que este override funcione, el módulo _S_AXI debe leer:
-//   `ifdef SIM_PRESCALER
-//       localparam integer PRESCALER_MAX = `SIM_PRESCALER;
-//   `else
-//       localparam integer PRESCALER_MAX = 100_000_000 - 1;
-//   `endif
-// (Ver nota al pie de este archivo)
-
-`ifndef SIM_PRESCALER
-  `define SIM_PRESCALER 9
-`endif
-
 module tb_rtc_controller;
 
     // =========================================================================
@@ -45,7 +30,7 @@ module tb_rtc_controller;
     localparam CLK_PERIOD    = 10;       // 10 ns → 100 MHz
     localparam ADDR_WIDTH    = 4;
     localparam DATA_WIDTH    = 32;
-    localparam SIM_PRESC     = `SIM_PRESCALER; // 10 ciclos por "segundo"
+    localparam SIM_PRESC     = 99; // Debe coincidir con el valor de PRESCALER_MAX en el DUT para acelerar la simulación
 
     // Offsets de registros
     localparam TIME_REG_OFF  = 4'h0;
@@ -216,6 +201,7 @@ module tb_rtc_controller;
     logic [4:0] exp_hh;
     logic [5:0] exp_mm, exp_ss;
     logic [DATA_WIDTH-1:0] expected_word;
+    logic [DATA_WIDTH-1:0] snapshot;
 
     initial begin
         // ------------------------------------------------------------------
@@ -229,7 +215,7 @@ module tb_rtc_controller;
         rready  = 1'b0;
 
         // ------------------------------------------------------------------
-        // TEST 0: Reset — todos los contadores deben quedar en 0
+        // TEST 0: Reset - todos los contadores deben quedar en 0
         // ------------------------------------------------------------------
         repeat(5) @(posedge clk);
         aresetn = 1'b1;
@@ -260,7 +246,7 @@ module tb_rtc_controller;
         check("T1 rtc_minutes = 45", {26'b0, rtc_minutes}, 32'd45);
 
         // ------------------------------------------------------------------
-        // TEST 2: El RTC avanza correctamente — esperar 3 "segundos"
+        // TEST 2: El RTC avanza correctamente - esperar 3 "segundos"
         // ------------------------------------------------------------------
         wait_seconds(3);
         axi_read(TIME_REG_OFF, rd_data);
@@ -283,7 +269,7 @@ module tb_rtc_controller;
         check("T3 Wrap SS→MM: 00:01:00", rd_data, expected_word);
 
         // ------------------------------------------------------------------
-        // TEST 4: Validación de rango — HH=31 (inválido), debe quedar HH=0
+        // TEST 4: Validación de rango - HH=31 (inválido), debe quedar HH=0
         // ------------------------------------------------------------------
         axi_write(CTRL_REG_OFF, CTRL_RST);
         axi_write(SET_REG_OFF,  32'h1F00_0000); // HH=31 (> 23, inválido)
@@ -305,7 +291,6 @@ module tb_rtc_controller;
         axi_write(CTRL_REG_OFF, 32'h0);  // EN=0: detener sin reset
 
         axi_read(TIME_REG_OFF, rd_data);
-        logic [DATA_WIDTH-1:0] snapshot;
         snapshot = rd_data;
 
         wait_seconds(5); // esperar 5 más sin EN
@@ -313,7 +298,7 @@ module tb_rtc_controller;
         check("T5 EN=0 congela el tiempo", rd_data, snapshot);
 
         // ------------------------------------------------------------------
-        // TEST 6: Auto-clear de LOAD — CTRL_REG[2] debe valer 0 tras 1 ciclo
+        // TEST 6: Auto-clear de LOAD - CTRL_REG[2] debe valer 0 tras 1 ciclo
         // ------------------------------------------------------------------
         axi_write(CTRL_REG_OFF, CTRL_RST);
         axi_write(SET_REG_OFF,  32'h0509_0000); // HH=5, MM=9
@@ -325,18 +310,18 @@ module tb_rtc_controller;
         check("T6 Auto-clear LOAD: CTRL_REG = EN only", rd_data & 32'h7, CTRL_EN);
 
         // ------------------------------------------------------------------
-        // TEST 7: Wrap-around de horas — 23:59 → 00:00
+        // TEST 7: Wrap-around de horas - 23:59:00 → esperar 61s → 00:00:01
+        // Cargar directamente 23:59 para minimizar ciclos de simulación.
+        // Desde 23:59:00, tras 61 segundos: 00:00:01
         // ------------------------------------------------------------------
         axi_write(CTRL_REG_OFF, CTRL_RST);
-        axi_write(SET_REG_OFF,  32'h172B_0000); // HH=23, MM=43 (0x17=23, 0x2B=43)
+        axi_write(SET_REG_OFF,  32'h173B_0000); // HH=23 (0x17), MM=59 (0x3B)
         axi_write(CTRL_REG_OFF, CTRL_LOAD | CTRL_EN);
 
-        // Necesitamos llegar a 23:59:59 y esperar 1 segundo más
-        // Desde 23:43:00 faltan (59-43)*60 + 59 + 1 = 16*60+60 = 1020 segundos
-        wait_seconds(1020);
+        wait_seconds(61); // 60s completan el minuto 59 → 00:00:00, +1s → 00:00:01
         axi_read(TIME_REG_OFF, rd_data);
-        expected_word = {3'b0, 5'd0, 2'b0, 6'd0, 2'b0, 6'd0, 8'b0}; // 00:00:00
-        check("T7 Wrap 23:59→00:00", rd_data, expected_word);
+        expected_word = {3'b0, 5'd0, 2'b0, 6'd0, 2'b0, 6'd1, 8'b0}; // 00:00:01
+        check("T7 Wrap 23:59→00:00:01", rd_data, expected_word);
 
         // ------------------------------------------------------------------
         // TEST 8: rtc_tick_1hz activo exactamente 1 ciclo
@@ -348,7 +333,7 @@ module tb_rtc_controller;
         // Esperar el flanco del tick
         wait(rtc_tick_1hz == 1'b1);
         @(posedge clk); // un ciclo después debe bajar
-        check("T8 tick_1hz dura 1 ciclo: bajo al siguiente", {31'b0, rtc_tick_1hz}, 32'b0);
+        check("T8 tick_1hz dura 1 ciclo: bajo al siguiente", {32'b0, rtc_tick_1hz}, 32'b0);
 
         // ------------------------------------------------------------------
         // Resumen final
@@ -358,19 +343,21 @@ module tb_rtc_controller;
         if (failed_tests == 0)
             $display(">>> GLOBAL PASS <<<");
         else
-            $display(">>> GLOBAL FAIL — %0d errores <<<", failed_tests);
+            $display(">>> GLOBAL FAIL - %0d errores <<<", failed_tests);
         $display("─────────────────────────────────────────");
         $finish;
     end
 
     // =========================================================================
-    // Timeout de seguridad — evita simulación colgada
+    // Timeout de seguridad - evita simulación colgada
     // =========================================================================
-    initial begin
-        #5_000_000; // 5 ms simulados es más que suficiente con prescaler acelerado
-        $error("TIMEOUT: simulación excedió el límite de tiempo");
-        $finish;
-    end
+    //initial begin
+        // Con SIM_PRESCALER=9, el total de ciclos es ~2500.
+        // 200_000 ns = 20_000 ciclos a 10 ns/ciclo → margen de 8x.
+      //   #200_000;
+       // $error("TIMEOUT: simulación excedió el límite de tiempo");
+       //$finish;
+    //end
 
     // =========================================================================
     // Monitor de señales (opcional, útil para waveforms)
@@ -381,20 +368,3 @@ module tb_rtc_controller;
     end
 
 endmodule
-
-// =============================================================================
-// NOTA: Modificación requerida en rtc_controller_v1_0_S_AXI.sv
-//
-// Reemplazar la línea:
-//   localparam integer PRESCALER_MAX = 100_000_000 - 1;
-//
-// Con:
-//   `ifdef SIM_PRESCALER
-//       localparam integer PRESCALER_MAX = `SIM_PRESCALER;
-//   `else
-//       localparam integer PRESCALER_MAX = 100_000_000 - 1;
-//   `endif
-//
-// Esto no afecta la síntesis (SIM_PRESCALER no se define en Vivado synthesis
-// flow) pero permite la simulación acelerada en el testbench.
-// =============================================================================

@@ -17,7 +17,7 @@
 
 module rtc_controller_v1_0_S_AXI #(
     parameter integer C_S_AXI_DATA_WIDTH = 32,
-    parameter integer C_S_AXI_ADDR_WIDTH = 4        // cubre offsets 0x00–0x0C
+    parameter integer C_S_AXI_ADDR_WIDTH = 4        // cubre offsets 0x00-0x0C
 )(
     // --- Señales AXI4-Lite Slave ---
     input  logic                               S_AXI_ACLK,
@@ -53,9 +53,9 @@ module rtc_controller_v1_0_S_AXI #(
     input  logic                               S_AXI_RREADY,
 
     // --- Salidas funcionales del RTC (hacia otros periféricos del sistema) ---
-    output logic [4:0]                         rtc_hours,    // 0–23
-    output logic [5:0]                         rtc_minutes,  // 0–59
-    output logic [5:0]                         rtc_seconds,  // 0–59
+    output logic [4:0]                         rtc_hours,    // 0-23
+    output logic [5:0]                         rtc_minutes,  // 0-59
+    output logic [5:0]                         rtc_seconds,  // 0-59
     output logic                               rtc_tick_1hz  // pulso de 1 ciclo/segundo
 );
 
@@ -102,19 +102,16 @@ module rtc_controller_v1_0_S_AXI #(
     // =========================================================================
     // Lógica funcional del RTC
     // =========================================================================
-    // Prescaler: 100 MHz → 1 Hz exacto
-    `ifdef SIM_PRESCALER
-    localparam integer PRESCALER_MAX = `SIM_PRESCALER;
-    `else
+    // Prescaler: 100 MHz -> 1 Hz exacto ( PRESCALER_MAX = 100_000_000 - 1)
+    // Cambiar para tb de ser necesario
     localparam integer PRESCALER_MAX = 100_000_000 - 1;
-    `endif
 
     logic [26:0] prescaler_cnt; // 27 bits cubre hasta 134,217,727 > 99,999,999
     logic        tick_1hz;      // pulso de 1 ciclo cada segundo
 
-    logic [4:0] reg_hh;  // horas   0–23
-    logic [5:0] reg_mm;  // minutos 0–59
-    logic [5:0] reg_ss;  // segundos 0–59
+    logic [4:0] reg_hh;  // horas   0-23
+    logic [5:0] reg_mm;  // minutos 0-59
+    logic [5:0] reg_ss;  // segundos 0-59
 
     // Prescaler
     always_ff @(posedge S_AXI_ACLK) begin
@@ -177,7 +174,7 @@ module rtc_controller_v1_0_S_AXI #(
     assign rtc_tick_1hz = tick_1hz;
 
     // =========================================================================
-    // Máquina de estados AXI4-Lite — Canal de escritura
+    // Máquina de estados AXI4-Lite - Canal de escritura
     // =========================================================================
 
     // AW channel: latch de dirección con handshake
@@ -243,7 +240,7 @@ module rtc_controller_v1_0_S_AXI #(
     end
 
     // =========================================================================
-    // Máquina de estados AXI4-Lite — Canal de lectura
+    // Máquina de estados AXI4-Lite - Canal de lectura
     // =========================================================================
 
     // AR channel
