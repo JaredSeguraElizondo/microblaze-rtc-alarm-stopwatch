@@ -1,0 +1,16 @@
+{
+    "configurations": [
+        {
+            "name": "Vitis",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "/home/felipe/Documentos/Digitales/taller/vitis_workspace_demo/microblaze_base/microblaze_riscv_0/standalone_microblaze_riscv_0/bsp/include/"
+            ],
+            "defines": [],
+            "compilerPath": "/home/felipe/vivado/2025.2/gnu/microblaze/lin/bin/mb-gcc",
+            "cStandard": "c99",
+            "intelliSenseMode": "gcc-x64"
+        }
+    ],
+    "version": 4
+}
