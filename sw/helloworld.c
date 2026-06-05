@@ -12,9 +12,8 @@
 volatile int *btn  = (int *)0x40000000;
 volatile int *leds = (int *)0x40000008;
 
-// ============================================================
+
 // Modos
-// ============================================================
 #define MODE_CLOCK      0
 #define MODE_STOPWATCH  1
 #define MODE_ALARM      2
