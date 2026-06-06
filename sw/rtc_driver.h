@@ -4,7 +4,7 @@
 #include "xil_io.h"
 
 // Dirección base asignada en el Address Editor de Vivado
-#define RTC_BASE          0x44A00000
+#define RTC_BASE          0x44A20000
 
 // Offsets de registros
 #define RTC_TIME_REG      (RTC_BASE + 0x00)  // R:  [28:24]=HH [21:16]=MM [13:8]=SS
