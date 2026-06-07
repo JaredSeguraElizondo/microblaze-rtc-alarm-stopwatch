@@ -2,18 +2,51 @@
 #include "xparameters.h"
 #include "xil_io.h"
 #include <unistd.h>
+#include "rtc_driver.h"
+#include "display_driver.h"
 
-#define DISPLAY_BASEADDR  XPAR_DISPLAY_CONTROLLER_S_0_BASEADDR
-#define DISPLAY_DIGITS    0x00
-#define DISPLAY_CTRL      0x04
-#define DISPLAY_WRITE(reg, val) Xil_Out32(DISPLAY_BASEADDR + (reg), (val))
+// ============================================================
+// GPIO — punteros volátiles, igual que el original
+// Canal 1 (0x40000000): botones  — 4 bits entrada
+// Canal 2 (0x40000008): LEDs     — 16 bits salida
+// ============================================================
+volatile unsigned int *btn  = (unsigned int *)0x40000000;
+volatile unsigned int *leds = (unsigned int *)0x40000008;
 
-// GPIO
-volatile int *btn  = (int *)0x40000000;
-volatile int *leds = (int *)0x40000008;
+// Registros de dirección del GPIO (TRI: 1=entrada, 0=salida)
+#define GPIO_TRI    (*(volatile unsigned int *)0x40000004)
+#define GPIO2_TRI   (*(volatile unsigned int *)0x4000000C)
 
+// ============================================================
+// Buzzer — AXI Timer en modo PWM (salida pwm0_0)
+// Timer 0 controla el período, Timer 1 el ciclo de trabajo
+// ============================================================
+#define TIMER_BASE  XPAR_AXI_TIMER_0_BASEADDR
+#define TCSR0       (TIMER_BASE + 0x00)
+#define TLR0        (TIMER_BASE + 0x04)
+#define TCSR1       (TIMER_BASE + 0x10)
+#define TLR1        (TIMER_BASE + 0x14)
+#define TIMER_CLK   100000000U
 
+static void buzzer_start(unsigned int freq_hz) {
+    unsigned int period = TIMER_CLK / freq_hz;
+    unsigned int high   = period / 2;           // 50% duty cycle
+    Xil_Out32(TLR0,  period - 2);
+    Xil_Out32(TLR1,  high - 2);
+    Xil_Out32(TCSR0, 0x00000230U);  // PWMA | LOAD | ARHT
+    Xil_Out32(TCSR1, 0x00000030U);  // LOAD | ARHT
+    Xil_Out32(TCSR0, 0x00000290U);  // PWMA | ENT | ARHT
+    Xil_Out32(TCSR1, 0x00000090U);  // ENT  | ARHT
+}
+
+static void buzzer_stop(void) {
+    Xil_Out32(TCSR0, 0x00000000U);
+    Xil_Out32(TCSR1, 0x00000000U);
+}
+
+// ============================================================
 // Modos
+// ============================================================
 #define MODE_CLOCK      0
 #define MODE_STOPWATCH  1
 #define MODE_ALARM      2
@@ -23,14 +56,10 @@ int g_mode = MODE_CLOCK;
 
 // ============================================================
 // Estado global
+// g_hours/g_minutes/g_seconds eliminados — el RTC los provee
 // ============================================================
 
-// Reloj
-int g_hours   = 12;
-int g_minutes = 0;
-int g_seconds = 0;
-
-// Cronómetro
+// Cronómetro (sigue siendo por software)
 int g_sw_seconds      = 0;
 int g_sw_centiseconds = 0;
 int g_sw_running      = 0;
@@ -40,210 +69,166 @@ int g_alarm_hours        = 6;
 int g_alarm_minutes      = 0;
 int g_alarm_enabled      = 0;
 int g_alarm_active       = 0;
-int g_alarm_seconds      = 0;
-int g_alarm_config_field = 0; 
+int g_alarm_seconds_cnt  = 0;
+int g_alarm_config_field = 0;
 
-
-// Display
-static void display_show(int d3, int d2, int d1, int d0) {
-    u32 val = ((d3 & 0xF) << 12) |
-              ((d2 & 0xF) << 8)  |
-              ((d1 & 0xF) << 4)  |
-              ((d0 & 0xF));
-    DISPLAY_WRITE(DISPLAY_DIGITS, val);
+// ============================================================
+// Utilidades
+// ============================================================
+static void delay_cycles(int n) {
+    volatile int i;
+    for (i = 0; i < n; i++) asm volatile("nop");
 }
 
-static void display_set_blink(int blink_mask) {
-    u32 ctrl = 0x00000001 | ((blink_mask & 0xF) << 4);
-    DISPLAY_WRITE(DISPLAY_CTRL, ctrl);
-}
-
-// Muestra HH:MM de la alarma
-static void display_show_alarm_time(void) {
-    display_show(g_alarm_hours / 10, g_alarm_hours % 10,
-                 g_alarm_minutes / 10, g_alarm_minutes % 10);
-}
-
-
-// Delays
-static void delay_cycles(int cycles) {
-    int i;
-    for (i = 0; i < cycles; i++) asm volatile("nop");
-}
-
-static void wait_release(int mask) {
-    while (*btn & mask) {
-        delay_cycles(10000);
-    }
+static void wait_release(unsigned int mask) {
+    while (*btn & mask) delay_cycles(10000);
     delay_cycles(200000);
 }
 
-
-// Buzzer 
-static void buzzer_beep(int duration_ms) {
-    int i, j;
-    int half_period = 4000;
-    int cycles = (duration_ms * 80000) / (half_period * 2);
-    for (i = 0; i < cycles; i++) {
-        // *buzzer_gpio = 1;
-        for (j = 0; j < half_period; j++) asm volatile("nop");
-        // *buzzer_gpio = 0;
-        for (j = 0; j < half_period; j++) asm volatile("nop");
-    }
-}
-
-static void buzzer_off(void) {
-    // *buzzer_gpio = 0;
-}
-
-// LEDs
-
+// ============================================================
+// LEDs — usa segundos del RTC para parpadeo de 1Hz
+// ============================================================
 static void update_leds(void) {
+    unsigned int ss = rtc_get_seconds();
+
     if (g_alarm_active) {
-        if (g_seconds % 2 == 0)
-            *leds = 0xFFFF;
-        else
-            *leds = 0x0000;
+        *leds = (ss % 2 == 0) ? 0xFFFFU : 0x0000U;
         return;
     }
-
     if (g_mode == MODE_CLOCK) {
-        u32 l = 0x0002;
-        if (g_seconds % 2 == 0) l |= 0x0001;
-        if (g_alarm_enabled)    l |= 0x0004;
+        unsigned int l = 0x0002U;
+        if (ss % 2 == 0)     l |= 0x0001U;
+        if (g_alarm_enabled) l |= 0x0004U;
         *leds = l;
     } else if (g_mode == MODE_STOPWATCH) {
-        *leds = g_sw_running ? 0x000C : 0x0004;
-    } else if (g_mode == MODE_ALARM || g_mode == MODE_SET_ALARM) {
-        u32 l = 0x0008;
-        if (g_alarm_enabled) l |= 0x0004;
+        *leds = g_sw_running ? 0x000CU : 0x0004U;
+    } else {
+        unsigned int l = 0x0008U;
+        if (g_alarm_enabled) l |= 0x0004U;
         *leds = l;
     }
 }
 
-
-// Verificar alarma — llamar cada segundo
-
+// ============================================================
+// Verificación de alarma — se llama al detectar cambio de segundo
+// ============================================================
 static void check_alarm(void) {
     if (!g_alarm_enabled || g_alarm_active) return;
-    if (g_hours   == g_alarm_hours   &&
-        g_minutes == g_alarm_minutes &&
-        g_seconds == 0) {
-        g_alarm_active  = 1;
-        g_alarm_seconds = 0;
-    }
+    if (rtc_get_hours()   == (unsigned int)g_alarm_hours   &&
+        rtc_get_minutes() == (unsigned int)g_alarm_minutes &&
+        rtc_get_seconds() == 0) {
+        g_alarm_active      = 1;
+    g_alarm_seconds_cnt = 0;
+    buzzer_start(2000); // 2 kHz
+        }
 }
 
+// ============================================================
 // Modo Reloj
-
+// ============================================================
 static void run_clock_mode(void) {
     int i;
-    int b = *btn;
+    unsigned int b = *btn & 0xF;
+    unsigned int hh, mm;
 
     // Alarma activa: cualquier botón la cancela
     if (g_alarm_active) {
         if (b) {
-            wait_release(b & 0x0F);
-            g_alarm_active  = 0;
-            g_alarm_seconds = 0;
-            buzzer_off();
+            wait_release(b);
+            g_alarm_active      = 0;
+            g_alarm_seconds_cnt = 0;
+            buzzer_stop();
         }
-        display_show(g_hours / 10, g_hours % 10,
-                     g_minutes / 10, g_minutes % 10);
+        hh = rtc_get_hours(); mm = rtc_get_minutes();
+        display_write(hh/10, hh%10, mm/10, mm%10);
         update_leds();
         delay_cycles(80000);
         return;
     }
 
-    // T18 (btn[0]) = Aumenta las horas
+    // btn[0] = incrementar horas
     if (b & 0x01) {
         wait_release(0x01);
-        g_hours = (g_hours + 1) % 24;
-        g_seconds = 0;
-        display_show(g_hours / 10, g_hours % 10,
-                     g_minutes / 10, g_minutes % 10);
+        hh = (rtc_get_hours() + 1) % 24;
+        mm = rtc_get_minutes();
+        rtc_set_time(hh, mm);
+        display_write(hh/10, hh%10, mm/10, mm%10);
         return;
     }
 
-    // U17 (btn[3]) = Aumenta los minutos
+    // btn[3] = incrementar minutos
     if (b & 0x08) {
         wait_release(0x08);
-        g_minutes = (g_minutes + 1) % 60;
-        g_seconds = 0;
-        display_show(g_hours / 10, g_hours % 10,
-                     g_minutes / 10, g_minutes % 10);
+        hh = rtc_get_hours();
+        mm = (rtc_get_minutes() + 1) % 60;
+        rtc_set_time(hh, mm);
+        display_write(hh/10, hh%10, mm/10, mm%10);
         return;
     }
 
-    // T17 (btn[2]) = SET — parpadeo de confirmación
+    // btn[2] = SET — parpadeo de confirmación
     if (b & 0x04) {
         wait_release(0x04);
         for (i = 0; i < 3; i++) {
-            display_set_blink(0xF);
+            display_set_blink(DISP_BLINK_ALL);
             delay_cycles(400000);
-            display_set_blink(0);
+            display_clear_blink();
             delay_cycles(400000);
         }
-        display_show(g_hours / 10, g_hours % 10,
-                     g_minutes / 10, g_minutes % 10);
+        hh = rtc_get_hours(); mm = rtc_get_minutes();
+        display_write(hh/10, hh%10, mm/10, mm%10);
         return;
     }
 
-    // Mostrar hora y contar tiempo
-    display_show(g_hours / 10, g_hours % 10,
-                 g_minutes / 10, g_minutes % 10);
-    display_set_blink(0);
+    // Visualización normal — RTC es la fuente de verdad
+    hh = rtc_get_hours(); mm = rtc_get_minutes();
+    display_write(hh/10, hh%10, mm/10, mm%10);
+    display_clear_blink();
     update_leds();
 
+    // Esperar ~1 segundo muestreando botones cada 80000 ciclos
+    static unsigned int last_ss = 0xFF;
     for (i = 0; i < 100; i++) {
         delay_cycles(80000);
-        b = *btn;
-        if (b) return;
+        if (*btn & 0xF) return;
     }
 
-    g_seconds++;
-    check_alarm();
-
-    if (g_seconds >= 60) {
-        g_seconds = 0;
-        g_minutes++;
-        if (g_minutes >= 60) {
-            g_minutes = 0;
-            g_hours++;
-            if (g_hours >= 24) g_hours = 0;
-        }
-    }
-
-    if (g_alarm_active) {
-        buzzer_beep(500);
-        g_alarm_seconds++;
-        if (g_alarm_seconds >= 60) {
-            g_alarm_active  = 0;
-            g_alarm_seconds = 0;
-            buzzer_off();
+    // Detectar cambio de segundo para check_alarm y conteo de alarma activa
+    unsigned int ss = rtc_get_seconds();
+    if (ss != last_ss) {
+        last_ss = ss;
+        check_alarm();
+        if (g_alarm_active) {
+            g_alarm_seconds_cnt++;
+            if (g_alarm_seconds_cnt >= 60) {
+                g_alarm_active      = 0;
+                g_alarm_seconds_cnt = 0;
+                buzzer_stop();
+            }
         }
     }
 }
 
-
+// ============================================================
 // Modo Cronómetro
+// ============================================================
 static void run_stopwatch_mode(void) {
-    int b = *btn;
+    unsigned int b = *btn & 0xF;
 
     if (b & 0x01) { wait_release(0x01); g_sw_running = 1; return; }
     if (b & 0x08) { wait_release(0x08); g_sw_running = 0; return; }
     if (b & 0x04) {
         wait_release(0x04);
         g_sw_running = 0; g_sw_seconds = 0; g_sw_centiseconds = 0;
-        display_show(0, 0, 0, 0);
+        display_write(0, 0, 0, 0);
         return;
     }
 
-    display_show(g_sw_seconds / 10, g_sw_seconds % 10,
-                 g_sw_centiseconds / 10, g_sw_centiseconds % 10);
-    display_set_blink(0);
+    display_write(g_sw_seconds/10,      g_sw_seconds%10,
+                  g_sw_centiseconds/10, g_sw_centiseconds%10);
+    display_clear_blink();
     update_leds();
-    delay_cycles(80000);
+    delay_cycles(80000); // base de tiempo ~1 centésima (aprox.)
 
     if (g_sw_running) {
         g_sw_centiseconds++;
@@ -258,13 +243,11 @@ static void run_stopwatch_mode(void) {
     }
 }
 
-
-// Modo Alarma — visualización HH:MM
-// T18 = toggle ON/OFF
-// T17 = entrar a configurar
-// W19 = cambiar modo 
+// ============================================================
+// Modo Alarma
+// ============================================================
 static void run_alarm_mode(void) {
-    int b = *btn;
+    unsigned int b = *btn & 0xF;
 
     if (b & 0x04) {
         wait_release(0x04);
@@ -272,113 +255,107 @@ static void run_alarm_mode(void) {
         g_alarm_config_field = 0;
         return;
     }
-
     if (b & 0x01) {
         wait_release(0x01);
         g_alarm_enabled = !g_alarm_enabled;
         return;
     }
 
-    // Mostrar HH:MM de la alarma
-    display_show_alarm_time();
-    // Parpadear todo si está deshabilitada
-    display_set_blink(g_alarm_enabled ? 0 : 0xF);
+    display_write(g_alarm_hours/10,   g_alarm_hours%10,
+                  g_alarm_minutes/10, g_alarm_minutes%10);
+    display_set_blink(g_alarm_enabled ? DISP_BLINK_NONE : DISP_BLINK_ALL);
     update_leds();
     delay_cycles(80000);
 }
 
-
+// ============================================================
 // Modo Configuración de Alarma
-// Campo 0 (horas):   parpadean dígitos 3,2 → blink 0xC
-// Campo 1 (minutos): parpadean dígitos 1,0 → blink 0x3
-//
-// T18 (btn[0]) = +1 al campo activo
-// U17 (btn[3]) = -1 al campo activo
-// T17 (btn[2]) = avanzar a minutos / confirmar y guardar
-// W19 (btn[1]) = cancelar → volver a modo alarma
-
+// ============================================================
 static void run_set_alarm_mode(void) {
     int i;
-    int b = *btn;
+    unsigned int b = *btn & 0xF;
 
-    // W19 = cancelar
+    // btn[1] = cancelar
     if (b & 0x02) {
         wait_release(0x02);
         g_mode = MODE_ALARM;
         return;
     }
-
-    // T18 = +1 al campo activo
+    // btn[0] = +1 al campo activo
     if (b & 0x01) {
         wait_release(0x01);
         if (g_alarm_config_field == 0)
-            g_alarm_hours = (g_alarm_hours + 1) % 24;
+            g_alarm_hours   = (g_alarm_hours   + 1) % 24;
         else
             g_alarm_minutes = (g_alarm_minutes + 1) % 60;
         return;
     }
-
-    // U17 = -1 al campo activo
+    // btn[3] = -1 al campo activo
     if (b & 0x08) {
         wait_release(0x08);
         if (g_alarm_config_field == 0)
-            g_alarm_hours = (g_alarm_hours + 23) % 24;
+            g_alarm_hours   = (g_alarm_hours   + 23) % 24;
         else
             g_alarm_minutes = (g_alarm_minutes + 59) % 60;
         return;
     }
-
-    // T17 = avanzar campo / confirmar
+    // btn[2] = avanzar campo / confirmar
     if (b & 0x04) {
         wait_release(0x04);
         if (g_alarm_config_field == 0) {
-            // Pasar a configurar minutos
             g_alarm_config_field = 1;
         } else {
-            // Confirmar — habilitar alarma y salir
             g_alarm_enabled = 1;
             g_mode = MODE_ALARM;
             for (i = 0; i < 3; i++) {
-                display_set_blink(0xF);
+                display_set_blink(DISP_BLINK_ALL);
                 delay_cycles(400000);
-                display_set_blink(0);
+                display_clear_blink();
                 delay_cycles(400000);
             }
-            display_show_alarm_time();
+            display_write(g_alarm_hours/10,   g_alarm_hours%10,
+                          g_alarm_minutes/10, g_alarm_minutes%10);
         }
         return;
     }
 
-    // Mostrar HH:MM de alarma con campo activo parpadeando
-    display_show_alarm_time();
-    // horas → parpadean dígitos izquierdos (3,2) → 0xC
-    // minutos → parpadean dígitos derechos (1,0) → 0x3
-    display_set_blink(g_alarm_config_field == 0 ? 0xC : 0x3);
+    display_write(g_alarm_hours/10,   g_alarm_hours%10,
+                  g_alarm_minutes/10, g_alarm_minutes%10);
+    display_set_blink(g_alarm_config_field == 0 ? DISP_BLINK_HOURS
+    : DISP_BLINK_MINS);
     update_leds();
     delay_cycles(80000);
 }
 
+// ============================================================
 // main
-
+// ============================================================
 int main(void) {
     init_platform();
 
-    DISPLAY_WRITE(DISPLAY_CTRL, 0x00000001);
+    // Configurar direcciones GPIO
+    GPIO_TRI  = 0x0F;    // canal 1: 4 bits entrada (botones)
+    GPIO2_TRI = 0x0000;  // canal 2: salida (LEDs)
 
+    // Inicializar display
+    display_enable();
+
+    // Inicializar RTC en 12:00:00
+    rtc_set_time(12, 0);
+
+    // Indicación visual de arranque
     *leds = 0xFFFF;
     sleep(1);
     *leds = 0x0000;
 
-    display_show(g_hours / 10, g_hours % 10,
-                 g_minutes / 10, g_minutes % 10);
+    display_write(1, 2, 0, 0);
 
     int prev_mode_btn = 0;
 
     while (1) {
-        int b = *btn;
+        unsigned int b = *btn & 0xF;
 
-        // W19 (btn[1]) = cambio de modo
-        // No aplica dentro de MODE_SET_ALARM (W19 cancela ahí)
+        // btn[1] = cambio de modo (excepto dentro de MODE_SET_ALARM)
         if (g_mode != MODE_SET_ALARM) {
             int mode_btn_now = (b & 0x02) ? 1 : 0;
             if (mode_btn_now && !prev_mode_btn) {
@@ -388,21 +365,23 @@ int main(void) {
                     g_mode = MODE_STOPWATCH;
                 else if (g_mode == MODE_STOPWATCH)
                     g_mode = MODE_ALARM;
-                else if (g_mode == MODE_ALARM)
+                else
                     g_mode = MODE_CLOCK;
 
                 *leds = 0xFFFF;
                 delay_cycles(400000);
                 *leds = 0x0000;
 
+                unsigned int hh = rtc_get_hours();
+                unsigned int mm = rtc_get_minutes();
                 if (g_mode == MODE_CLOCK)
-                    display_show(g_hours / 10, g_hours % 10,
-                                 g_minutes / 10, g_minutes % 10);
+                    display_write(hh/10, hh%10, mm/10, mm%10);
                 else if (g_mode == MODE_STOPWATCH)
-                    display_show(g_sw_seconds / 10, g_sw_seconds % 10,
-                                 g_sw_centiseconds / 10, g_sw_centiseconds % 10);
-                else if (g_mode == MODE_ALARM)
-                    display_show_alarm_time();
+                    display_write(g_sw_seconds/10,      g_sw_seconds%10,
+                                  g_sw_centiseconds/10, g_sw_centiseconds%10);
+                    else
+                        display_write(g_alarm_hours/10,   g_alarm_hours%10,
+                                      g_alarm_minutes/10, g_alarm_minutes%10);
             }
             prev_mode_btn = mode_btn_now;
         }
