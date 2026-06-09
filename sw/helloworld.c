@@ -6,7 +6,7 @@
 #include "display_driver.h"
 
 // ============================================================
-// GPIO — punteros volátiles, igual que el original
+// GPIO — punteros volátiles
 // Canal 1 (0x40000000): botones  — 4 bits entrada
 // Canal 2 (0x40000008): LEDs     — 16 bits salida
 // ============================================================
@@ -30,13 +30,23 @@ volatile unsigned int *leds = (unsigned int *)0x40000008;
 
 static void buzzer_start(unsigned int freq_hz) {
     unsigned int period = TIMER_CLK / freq_hz;
-    unsigned int high   = period / 2;           // 50% duty cycle
-    Xil_Out32(TLR0,  period - 2);
-    Xil_Out32(TLR1,  high - 2);
-    Xil_Out32(TCSR0, 0x00000230U);  // PWMA | LOAD | ARHT
-    Xil_Out32(TCSR1, 0x00000030U);  // LOAD | ARHT
-    Xil_Out32(TCSR0, 0x00000290U);  // PWMA | ENT | ARHT
-    Xil_Out32(TCSR1, 0x00000090U);  // ENT  | ARHT
+    unsigned int high   = period / 2;
+
+    // Detener ambos timers primero
+    Xil_Out32(TCSR0, 0x00000000U);
+    Xil_Out32(TCSR1, 0x00000000U);
+
+    // Cargar valores de período y ciclo de trabajo
+    Xil_Out32(TLR0, period - 2);
+    Xil_Out32(TLR1, high - 2);
+
+    // Cargar los registros del timer (LOAD=1, ARHT=1, PWMA=1)
+    Xil_Out32(TCSR0, 0x00000230U);   // PWMA | LOAD | ARHT
+    Xil_Out32(TCSR1, 0x00000230U);   // PWMA | LOAD | ARHT  ← aquí estaba el bug
+
+    // Arrancar Timer 1 primero, luego Timer 0
+    Xil_Out32(TCSR1, 0x00000290U);   // PWMA | ENT | ARHT
+    Xil_Out32(TCSR0, 0x00000290U);   // PWMA | ENT | ARHT
 }
 
 static void buzzer_stop(void) {
@@ -118,9 +128,9 @@ static void check_alarm(void) {
         rtc_get_minutes() == (unsigned int)g_alarm_minutes &&
         rtc_get_seconds() == 0) {
         g_alarm_active      = 1;
-    g_alarm_seconds_cnt = 0;
-    buzzer_start(2000); // 2 kHz
-        }
+        g_alarm_seconds_cnt = 0;
+        buzzer_start(5000); // 5 kHz
+    }
 }
 
 // ============================================================
@@ -322,7 +332,7 @@ static void run_set_alarm_mode(void) {
     display_write(g_alarm_hours/10,   g_alarm_hours%10,
                   g_alarm_minutes/10, g_alarm_minutes%10);
     display_set_blink(g_alarm_config_field == 0 ? DISP_BLINK_HOURS
-    : DISP_BLINK_MINS);
+                                                : DISP_BLINK_MINS);
     update_leds();
     delay_cycles(80000);
 }
@@ -346,6 +356,10 @@ int main(void) {
     // Indicación visual de arranque
     *leds = 0xFFFF;
     sleep(1);
+    // Test directo: forzar PWM a 2kHz independiente de la lógica de alarma
+    buzzer_start(2000);
+    sleep(3);   // 3 segundos de buzzer
+    buzzer_stop();
     *leds = 0x0000;
 
     display_write(1, 2, 0, 0);
@@ -379,9 +393,9 @@ int main(void) {
                 else if (g_mode == MODE_STOPWATCH)
                     display_write(g_sw_seconds/10,      g_sw_seconds%10,
                                   g_sw_centiseconds/10, g_sw_centiseconds%10);
-                    else
-                        display_write(g_alarm_hours/10,   g_alarm_hours%10,
-                                      g_alarm_minutes/10, g_alarm_minutes%10);
+                else
+                    display_write(g_alarm_hours/10,   g_alarm_hours%10,
+                                  g_alarm_minutes/10, g_alarm_minutes%10);
             }
             prev_mode_btn = mode_btn_now;
         }
