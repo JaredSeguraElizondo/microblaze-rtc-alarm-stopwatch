@@ -5,22 +5,16 @@
 #include "rtc_driver.h"
 #include "display_driver.h"
 
-// ============================================================
-// GPIO — punteros volátiles
-// Canal 1 (0x40000000): botones  — 4 bits entrada
-// Canal 2 (0x40000008): LEDs     — 16 bits salida
-// ============================================================
+// GPIO
 volatile unsigned int *btn  = (unsigned int *)0x40000000;
 volatile unsigned int *leds = (unsigned int *)0x40000008;
 
-// Registros de dirección del GPIO (TRI: 1=entrada, 0=salida)
+// Registros de dirección del GPIO 
 #define GPIO_TRI    (*(volatile unsigned int *)0x40000004)
 #define GPIO2_TRI   (*(volatile unsigned int *)0x4000000C)
 
-// ============================================================
-// Buzzer — AXI Timer en modo PWM (salida pwm0_0)
+// Buzzer — AXI Timer en modo PWM 
 // Timer 0 controla el período, Timer 1 el ciclo de trabajo
-// ============================================================
 #define TIMER_BASE  XPAR_AXI_TIMER_0_BASEADDR
 #define TCSR0       (TIMER_BASE + 0x00)
 #define TLR0        (TIMER_BASE + 0x04)
@@ -35,14 +29,13 @@ static void buzzer_start(unsigned int freq_hz) {
     Xil_Out32(TLR0, period - 2);
     Xil_Out32(TLR1, high - 2);
 
-    // LOAD phase — Timer0: PWMA(9)|GENT(2)|UDT(1)|LOAD(5)|ARHT(4) = 0x236
-    //              Timer1: GENT(2)|UDT(1)|LOAD(5)|ARHT(4)         = 0x036 (no PWMA)
+    // LOAD phase
     Xil_Out32(TCSR0, 0x00000236U);
     Xil_Out32(TCSR1, 0x00000036U);
 
-    // RUN phase — Timer1 first, then Timer0
-    Xil_Out32(TCSR1, 0x00000096U);  // GENT|UDT|ENT|ARHT
-    Xil_Out32(TCSR0, 0x00000296U);  // PWMA|GENT|UDT|ENT|ARHT
+    // RUN phase 
+    Xil_Out32(TCSR1, 0x00000096U);  
+    Xil_Out32(TCSR0, 0x00000296U);  
 }
 
 static void buzzer_stop(void) {
@@ -50,9 +43,8 @@ static void buzzer_stop(void) {
     Xil_Out32(TCSR1, 0x00000000U);
 }
 
-// ============================================================
+
 // Modos
-// ============================================================
 #define MODE_CLOCK      0
 #define MODE_STOPWATCH  1
 #define MODE_ALARM      2
@@ -60,12 +52,10 @@ static void buzzer_stop(void) {
 
 int g_mode = MODE_CLOCK;
 
-// ============================================================
-// Estado global
-// g_hours/g_minutes/g_seconds eliminados — el RTC los provee
-// ============================================================
 
-// Cronómetro (sigue siendo por software)
+// Estado global
+
+// Cronómetro 
 int g_sw_seconds      = 0;
 int g_sw_centiseconds = 0;
 int g_sw_running      = 0;
@@ -78,9 +68,7 @@ int g_alarm_active       = 0;
 int g_alarm_seconds_cnt  = 0;
 int g_alarm_config_field = 0;
 
-// ============================================================
 // Utilidades
-// ============================================================
 static void delay_cycles(int n) {
     volatile int i;
     for (i = 0; i < n; i++) asm volatile("nop");
@@ -91,9 +79,7 @@ static void wait_release(unsigned int mask) {
     delay_cycles(200000);
 }
 
-// ============================================================
 // LEDs — usa segundos del RTC para parpadeo de 1Hz
-// ============================================================
 static void update_leds(void) {
     unsigned int ss = rtc_get_seconds();
 
@@ -115,9 +101,8 @@ static void update_leds(void) {
     }
 }
 
-// ============================================================
+
 // Verificación de alarma — se llama al detectar cambio de segundo
-// ============================================================
 static void check_alarm(void) {
     if (!g_alarm_enabled || g_alarm_active) return;
     if (rtc_get_hours()   == (unsigned int)g_alarm_hours   &&
@@ -129,9 +114,8 @@ static void check_alarm(void) {
     }
 }
 
-// ============================================================
+
 // Modo Reloj
-// ============================================================
 static void run_clock_mode(void) {
     int i;
     unsigned int b = *btn & 0xF;
@@ -171,22 +155,21 @@ static void run_clock_mode(void) {
         return;
     }
 
-    // Visualización normal — RTC es la fuente de verdad
+    // Visualización normal
     hh = rtc_get_hours(); mm = rtc_get_minutes();
     display_write(hh/10, hh%10, mm/10, mm%10);
     display_clear_blink();
     update_leds();
 
-    // Esperar ~1 segundo muestreando botones cada 80000 ciclos
+    
     for (i = 0; i < 100; i++) {
         delay_cycles(80000);
         if (*btn & 0xF) return;
     }
 }
 
-// ============================================================
+
 // Modo Cronómetro
-// ============================================================
 static void run_stopwatch_mode(void) {
     unsigned int b = *btn & 0xF;
 
@@ -203,7 +186,7 @@ static void run_stopwatch_mode(void) {
                   g_sw_centiseconds/10, g_sw_centiseconds%10);
     display_clear_blink();
     update_leds();
-    delay_cycles(80000); // base de tiempo ~1 centésima (aprox.)
+    delay_cycles(80000); 
 
     if (g_sw_running) {
         g_sw_centiseconds++;
@@ -218,9 +201,8 @@ static void run_stopwatch_mode(void) {
     }
 }
 
-// ============================================================
+
 // Modo Alarma
-// ============================================================
 static void run_alarm_mode(void) {
     unsigned int b = *btn & 0xF;
 
@@ -243,9 +225,8 @@ static void run_alarm_mode(void) {
     delay_cycles(80000);
 }
 
-// ============================================================
+
 // Modo Configuración de Alarma
-// ============================================================
 static void run_set_alarm_mode(void) {
     int i;
     unsigned int b = *btn & 0xF;
@@ -302,9 +283,7 @@ static void run_set_alarm_mode(void) {
     delay_cycles(80000);
 }
 
-// ============================================================
 // main
-// ============================================================
 int main(void) {
     init_platform();
 
@@ -321,10 +300,6 @@ int main(void) {
     // Indicación visual de arranque
     *leds = 0xFFFF;
     sleep(1);
-    // Test directo: forzar PWM a 2kHz independiente de la lógica de alarma
-    // buzzer_start(2000);
-    // sleep(3);   // 3 segundos de buzzer
-    // buzzer_stop();
     *leds = 0x0000;
 
     display_write(1, 2, 0, 0);
