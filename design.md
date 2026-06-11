@@ -55,7 +55,7 @@ Controlar cuatro dígitos de display 7-segmentos multiplexados desde el procesad
 
 ## Relación con otros módulos
 
-## IMAGEN ##
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/testing/doc/im%C3%A1genes/Display_Controller_Wrapper.jpeg" width="550">
 
 El módulo recibe comandos del **software en C** ejecutando en MicroBlaze V a través del bus AXI4-Lite. El sistema operativo bare-metal escribe en `DIGITS` (0x00) el tiempo o cronómetro a mostrar, y en `CTRL` (0x04) habilita el display o activa el parpadeo de dígitos durante la configuración. Las salidas `seg`, `an` y `dp` van directamente a los pines de la FPGA conectados a los displays físicos de la tarjeta Nexys A7 / Basys 3.
 
@@ -85,8 +85,6 @@ Vivado incluye una plantilla de IP Slave AXI4-Lite mediante **Tools → Create a
 El archivo `display_controller.v` es el *wrapper* de nivel superior que instancia el submódulo AXI y re-expone sus puertos; este archivo no contiene lógica propia y tampoco fue modificado.
 
 ### Mapa de registros
-
-## Imagen *** ##
 
 | Offset | Nombre | Bits activos | Semántica |
 |---|---|---|---|
@@ -227,7 +225,8 @@ assign dp  = 1'b1;  // punto decimal apagado
 
 ##  Diagrama esquemático (descripción por bloques lógicos)
 
-## IMAGEN ##
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/testing/doc/im%C3%A1genes/Display_Controller_DiagramaDeFlujo.jpeg" width="550">
+
 
 Ver diagrama de flujo de datos adjunto. Los bloques combinacionales clave son:
 
