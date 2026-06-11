@@ -18,7 +18,7 @@ set_property PACKAGE_PIN U17 [get_ports {push_buttons_4bits_tri_i[3]}]
 set_property IOSTANDARD LVCMOS33 [get_ports {push_buttons_4bits_tri_i[3]}]
 
 ## PWM
-set_property PACKAGE_PIN P18 [get_ports pwm0_0]
+set_property PACKAGE_PIN K17 [get_ports pwm0_0]
 set_property IOSTANDARD LVCMOS33 [get_ports pwm0_0]
 
 ## LEDs
