@@ -1,4 +1,3 @@
-// =============================================================================
 // rtc_controller_v1_0.sv
 // Top-level del IP RTC Controller.
 // Este módulo es el que Vivado registra como entidad raíz del IP.
@@ -11,7 +10,6 @@
 //   - rtc_minutes  [5:0]  → conectar al Alarm Controller
 //   - rtc_seconds  [5:0]  → opcional, para debug o Display
 //   - rtc_tick_1hz        → señal de 1 Hz hacia Alarm Controller
-// =============================================================================
 
 `timescale 1ns / 1ps
 

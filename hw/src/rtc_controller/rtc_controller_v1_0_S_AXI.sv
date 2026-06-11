@@ -1,4 +1,3 @@
-// =============================================================================
 // rtc_controller_v1_0_S_AXI.sv
 // Interfaz AXI4-Lite + lógica funcional del RTC Controller
 //
@@ -11,7 +10,7 @@
 // Parámetros de síntesis:
 //   C_S_AXI_DATA_WIDTH : ancho del bus de datos (32 bits)
 //   C_S_AXI_ADDR_WIDTH : bits de dirección necesarios para 4 registros = 4
-// =============================================================================
+
 
 `timescale 1ns / 1ps
 
@@ -59,9 +58,9 @@ module rtc_controller_v1_0_S_AXI #(
     output logic                               rtc_tick_1hz  // pulso de 1 ciclo/segundo
 );
 
-    // =========================================================================
+    
     // Señales internas AXI
-    // =========================================================================
+    
     logic [C_S_AXI_ADDR_WIDTH-1:0] axi_awaddr;
     logic                           axi_awready;
     logic                           axi_wready;
@@ -77,9 +76,9 @@ module rtc_controller_v1_0_S_AXI #(
     logic aw_en;        // habilita latch de awaddr
     logic slv_reg_wren; // pulso de escritura efectiva al registro
 
-    // =========================================================================
+    
     // Registros AXI internos
-    // =========================================================================
+    
     // slv_reg0 → TIME_REG  (solo lectura desde AXI; escrito por lógica RTC)
     // slv_reg1 → SET_REG   (escritura AXI)
     // slv_reg2 → CTRL_REG  (escritura AXI, auto-clear en [2])
@@ -99,9 +98,9 @@ module rtc_controller_v1_0_S_AXI #(
     assign ctrl_en   = slv_reg2[1];
     assign ctrl_rst  = slv_reg2[0];
 
-    // =========================================================================
+    
     // Lógica funcional del RTC
-    // =========================================================================
+    
     // Prescaler: 100 MHz -> 1 Hz exacto ( PRESCALER_MAX = 100_000_000 - 1)
     // Cambiar para tb de ser necesario
     localparam integer PRESCALER_MAX = 100_000_000 - 1;
@@ -173,9 +172,9 @@ module rtc_controller_v1_0_S_AXI #(
     assign rtc_seconds  = reg_ss;
     assign rtc_tick_1hz = tick_1hz;
 
-    // =========================================================================
+    
     // Máquina de estados AXI4-Lite - Canal de escritura
-    // =========================================================================
+    
 
     // AW channel: latch de dirección con handshake
     always_ff @(posedge S_AXI_ACLK) begin
@@ -239,9 +238,9 @@ module rtc_controller_v1_0_S_AXI #(
         end
     end
 
-    // =========================================================================
+    
     // Máquina de estados AXI4-Lite - Canal de lectura
-    // =========================================================================
+    
 
     // AR channel
     always_ff @(posedge S_AXI_ACLK) begin
@@ -290,9 +289,9 @@ module rtc_controller_v1_0_S_AXI #(
         end
     end
 
-    // =========================================================================
+    
     // Asignaciones de salida AXI
-    // =========================================================================
+    
     assign S_AXI_AWREADY = axi_awready;
     assign S_AXI_WREADY  = axi_wready;
     assign S_AXI_BRESP   = axi_bresp;
