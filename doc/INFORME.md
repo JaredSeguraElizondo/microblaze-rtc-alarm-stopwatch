@@ -115,31 +115,9 @@ El Display Controller expone una interfaz AXI4-Lite esclava con bus de direcció
 
 ## 5. Diagramas de estado
 
-### 5.1 FSM de modos de operación (firmware)
+### 5.1 FSM de modos de operación
 
-```
-                        btn[1] (MODE)
-         ┌──────────────────────────────────────┐
-         │                                      │
-         ▼          btn[1]                      │
-   ┌───────────┐ ──────────► ┌───────────────┐  │
-   │ MODE_CLOCK│             │ MODE_STOPWATCH │  │
-   └───────────┘             └───────────────┘  │
-         ▲                          │ btn[1]     │
-         │                          ▼            │
-         │                   ┌────────────┐      │
-         └─── btn[1] ────────│ MODE_ALARM │──────┘
-                             └─────┬──────┘
-                                   │ btn[2] (SET)
-                                   ▼
-                            ┌──────────────┐
-                            │ MODE_SET_ALARM│
-                            └──────┬───────┘
-                                   │ btn[2] (confirmar)
-                                   │ btn[1] (cancelar)
-                                   ▼
-                            vuelve a MODE_ALARM
-```
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/modos_operacion.jpg" width="500">
 
 **Transiciones y condiciones:**
 
@@ -156,50 +134,11 @@ El Display Controller expone una interfaz AXI4-Lite esclava con bus de direcció
 
 ### 5.2 Diagrama de estados del prescaler del RTC Controller
 
-```
-      ARESETN=0 / RST=1
-            │
-            ▼
-      ┌──────────┐
-      │  RESET   │◄──────────────────────────┐
-      │  cnt = 0 │                            │ ARESETN=0 / RST=1
-      └────┬─────┘                            │
-           │ EN=1                             │
-           ▼                                  │
-      ┌─────────────────────────────────────┐ │
-      │  COUNTING                           │ │
-      │  cnt < PRESCALER_MAX  →  cnt++      │─┘
-      └──────────────┬──────────────────────┘
-                     │ cnt == PRESCALER_MAX
-                     ▼
-               ┌──────────┐
-               │   TICK   │  tick_1hz = 1 (exactamente 1 ciclo)
-               │  cnt = 0 │
-               └──────────┘  → vuelve a COUNTING
-```
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/estadosrtc_controller.jpg" width="500">
 
 ### 5.3 Diagrama de estados del multiplexor de refresco del Display Controller
 
-```
-      ARESETN=0
-           │
-           ▼
-   ┌─────────────────┐
-   │     RESET        │  refresh_counter=0, digit_select=00
-   └────────┬─────────┘
-            │
-            ▼
-   ┌─────────────────────────────────────────┐
-   │  COUNTING                               │
-   │  refresh_counter < 24999  →  counter++  │
-   └──────────────────┬──────────────────────┘
-                      │ refresh_counter == 24999
-                      ▼
-             ┌─────────────────┐
-             │   ADVANCE       │  refresh_counter=0
-             │  digit_select++ │  (cicla 00→01→10→11→00)
-             └─────────────────┘  → vuelve a COUNTING
-```
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/Display_Controller_DiagramaDeFlujo.jpeg" width="500">
 
 ---
 
