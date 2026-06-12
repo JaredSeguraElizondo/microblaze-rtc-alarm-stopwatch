@@ -13,6 +13,8 @@
 
 El sistema se concibe como un único bloque funcional que recibe señales del entorno físico y produce una respuesta al usuario, sin exponer ningún detalle interno.
 
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/primer_nivel.jpg" width="500">
+
 **Objetivo.** Implementar un reloj digital embebido con tres modos de operación —reloj de tiempo real en formato HH:MM, alarma programable y cronómetro con resolución de centésimas de segundo— sobre una plataforma con procesador soft-core RISC-V y periféricos personalizados, operando sobre la tarjeta Basys3.
 
 **Entradas.**
@@ -22,7 +24,7 @@ El sistema se concibe como un único bloque funcional que recibe señales del en
 | `sys_clock` | Reloj de 100 MHz del oscilador de la tarjeta (pin W5, single-ended) |
 | `reset` | Reset general del sistema, activo alto |
 | `push_buttons[3:0]` | Cuatro botones de usuario para navegación y control |
-| `usb_uart_rxd` | Línea de recepción serie (depuración) |
+
 
 **Salidas.**
 
@@ -33,7 +35,7 @@ El sistema se concibe como un único bloque funcional que recibe señales del en
 | `an[3:0]` | Selección de ánodo del display multiplexado (activo-bajo) |
 | `led[15:0]` | Banco de 16 LEDs para indicación de estado |
 | `pwm0` | Señal PWM para control del buzzer |
-| `usb_uart_txd` | Línea de transmisión serie (depuración) |
+
 
 **Explicación general.** El bloque recibe un reloj estable y la interacción del usuario por botones, y a partir de ello mantiene el tiempo, gestiona la alarma y el cronómetro, y comunica el estado del sistema al usuario a través del display, los LEDs y el buzzer. Toda la funcionalidad queda encapsulada en este bloque único.
 
@@ -45,7 +47,7 @@ El sistema se concibe como un único bloque funcional que recibe señales del en
 
 El bloque único del primer nivel se subdivide en los subsistemas generales que lo componen, mostrando sus relaciones pero sin detallar bloques funcionales internos.
 
-<!-- IMAGEN: Los subsistemas 2.1 a 2.8 como bloques con sus conexiones entre ellos -->
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/segundo_nivel.jpg" width="500">
 
 ### 2.1 Subsistema de procesamiento y control
 
@@ -111,7 +113,7 @@ El bloque único del primer nivel se subdivide en los subsistemas generales que 
 
 En este nivel se presenta el diagrama de bloques detallado del sistema con los bloques funcionales reales y sus interconexiones. Corresponde a la implementación en el IP Integrator de Vivado.
 
-<img src="https://gitlab.com/grupo034420017/proyecto4/-/blob/master/doc/im%C3%A1genes/MicorblazeV.jpeg" width="700">
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/tercer_nivel.jpg" width="500">
 
 **Descripción de bloques funcionales.**
 
@@ -346,26 +348,7 @@ tick_1hz → SS: 0 → 59 → 0  (al llegar a 59 incrementa MM)
 
 *Diagrama de estados del prescaler:*
 
-```
-      ARESETN=0 / RST=1
-            │
-            ▼
-      ┌──────────┐
-      │  RESET   │◄──────────────────────────────┐
-      │  cnt = 0 │                                │ ARESETN=0 / RST=1
-      └────┬─────┘                                │
-           │ EN=1                                 │
-           ▼                                      │
-      ┌────────────────────────────────────────── ┤
-      │  COUNTING: cnt < PRESCALER_MAX → cnt++    │
-      └─────────────────┬─────────────────────────┘
-                        │ cnt == PRESCALER_MAX
-                        ▼
-                  ┌──────────┐
-                  │   TICK   │  tick_1hz = 1 (exactamente 1 ciclo)
-                  │  cnt = 0 │
-                  └──────────┘ → vuelve a COUNTING
-```
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/estadosrtc_controller.jpg" width="500">
 
 <!-- IMAGEN: Diagrama de estados del prescaler y cadena de contadores HH:MM:SS del RTC -->
 
@@ -373,7 +356,9 @@ tick_1hz → SS: 0 → 59 → 0  (al llegar a 59 incrementa MM)
 
 ### 4.5 Display Controller (módulo personalizado)
 
-<!-- IMAGEN: Flujo de datos — registros AXI → contador de refresco → mux BCD → decodificador 7seg + generador de ánodos + lógica de visibilidad → pines seg/an -->
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/Display_Controller_DiagramaDeFlujo.jpeg" width="500">
+
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/Display_Controller_Wrapper.jpeg" width="500">
 
 **Nombre del módulo.** `display_controller_slave_lite_v1_0`  
 **Archivos fuente.** `display_controller_slave_lite_v1_0.v` (wrapper), `display_controller_slave_lite_v1_0_S00_AXI.v` (lógica)
