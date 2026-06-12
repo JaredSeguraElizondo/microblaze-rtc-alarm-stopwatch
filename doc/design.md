@@ -111,7 +111,7 @@ El bloque único del primer nivel se subdivide en los subsistemas generales que 
 
 En este nivel se presenta el diagrama de bloques detallado del sistema con los bloques funcionales reales y sus interconexiones. Corresponde a la implementación en el IP Integrator de Vivado.
 
-<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/testing/doc/imágenes/MicorblazeV.jpeg" width="700">
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/blob/master/doc/im%C3%A1genes/MicorblazeV.jpeg" width="700">
 
 **Descripción de bloques funcionales.**
 
