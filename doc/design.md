@@ -566,6 +566,10 @@ Ejemplo para 5 kHz con TIMER_CLK = 100_000_000 Hz:
 
 ---
 
+##Flujo de los modos
+
+<img src="https://gitlab.com/grupo034420017/proyecto4/-/raw/master/doc/im%C3%A1genes/modos_operacion.jpg?ref_type=heads" width="500">
+
 ## 5. Decisiones de diseño transversales
 
 **Único dominio de reloj a 100 MHz.** Elimina los cruces de dominio de reloj (CDC), sus sincronizadores de dos flip-flops y el riesgo de metaestabilidad. Con 100 MHz y la carga lógica del sistema, el cierre de timing es holgado sobre el Artix-7 de la Basys3.
